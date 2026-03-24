@@ -1,0 +1,86 @@
+version: '3.8'
+ 
+services:
+ 
+  # ─────────────────────────────────────────────────────────────────
+  # SERVICE 1: MongoDB
+  # Uses the official MongoDB 7 image directly from Docker Hub
+  # No build needed — Docker pulls the image automatically
+  # ─────────────────────────────────────────────────────────────────
+  mongo:
+    image: mongo:7                   # Official MongoDB 7 image from Docker Hub
+    container_name: mongo            # Name used to reference this container
+    ports:
+      - "27017:27017"                # host_port:container_port
+    volumes:
+      - mongo-data:/data/db          # Named volume keeps DB data after container stops
+ 
+  # ─────────────────────────────────────────────────────────────────
+  # SERVICE 2: Redis
+  # Alpine variant = minimal size (~30MB vs ~130MB for full Redis)
+  # ─────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine            # Lightweight Redis 7 Alpine image
+    container_name: redis
+    ports:
+      - "6379:6379"
+ 
+  # ─────────────────────────────────────────────────────────────────
+  # SERVICE 3: Backend — Node.js / Express API
+  # Built from backend/Dockerfile
+  # IMPORTANT: Uses service names 'mongo' and 'redis' as hostnames
+  # NOT localhost — Docker's internal DNS resolves container names
+  # ─────────────────────────────────────────────────────────────────
+  backend:
+    build: ./backend                 # Path to the backend Dockerfile
+    expose:
+      - "5000"
+    environment:
+      # Use service name 'mongo' NOT localhost — containers talk via Docker network
+      - MONGODB_URI=mongodb://mongo:27017/wanderlust
+      # Use service name 'redis' NOT localhost
+      - REDIS_URL=redis://redis:6379
+      - CORS_ORIGIN=http://localhost
+      - PORT=5000
+      - NODE_ENV=development
+
+    depends_on:
+      - mongo                       # Docker starts mongo before backend
+      - redis                       # Docker starts redis before backend
+ 
+  # ─────────────────────────────────────────────────────────────────
+  # SERVICE 4: Frontend — React / Vite
+  # Built from frontend/Dockerfile
+  # VITE_API_PATH uses localhost because the BROWSER calls this URL
+  # (browser is outside Docker — it uses the published host port)
+  # ─────────────────────────────────────────────────────────────────
+  frontend:
+    build: ./frontend
+    expose:
+      - "5173"                  # host 5173 → container 5173
+    environment:
+      - VITE_API_PATH=http://localhost
+    depends_on:
+      - backend
+
+# Nginx — NEW service added
+  # This is the only container that publishes a port to your browser
+  nginx:
+    image: nginx:alpine
+    container_name: nginx
+    ports:
+      - "80:80"             # only Nginx is accessible from browser
+    volumes:
+      # Mount our nginx.conf into the container
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+      - frontend
+      - backend
+
+ 
+# ─── Named Volumes ────────────────────────────────────────────────
+# Volumes persist data even when containers are removed
+# Without this, MongoDB data is lost every time you run 'docker compose down'
+volumes:
+  mongo-data:
+
